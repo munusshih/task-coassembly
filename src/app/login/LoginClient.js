@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
 import { auth, firebaseReady, googleProvider } from "../../firebase";
 import { findMemberForAuth, isMemberEnabled } from "../../authAccess";
+import { getSignInMessage } from "../../lib/signInMessage.mjs";
 
 function safeNext(nextParam) {
   if (!nextParam || typeof nextParam !== "string") return "/";
@@ -23,15 +24,6 @@ async function establishSession(user) {
   }
 }
 
-function getSignInMessage(error) {
-  if (error?.code === "auth/popup-closed-by-user" || error?.code === "auth/cancelled-popup-request") return "";
-  if (error?.code === "auth/popup-blocked") return "Your browser blocked the sign-in window. Allow pop-ups and try again.";
-  if (error?.code === "auth/network-request-failed") return "A network error interrupted sign-in. Check your connection and try again.";
-  return error?.message && !String(error.message).startsWith("Firebase:")
-    ? error.message
-    : "Could not complete sign-in. Please try again.";
-}
-
 export default function LoginClient({
   next = "/",
   showError = false,
@@ -40,6 +32,7 @@ export default function LoginClient({
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const signingIn = useRef(false);
 
   const safeDestination = useMemo(() => safeNext(next), [next]);
 
@@ -47,7 +40,12 @@ export default function LoginClient({
     if (!firebaseReady || !auth) return undefined;
 
     const unsub = onAuthStateChanged(auth, async (user) => {
-      if (!user) return;
+      // The popup handler completes its own sign-in. Only restore an existing
+      // Firebase session here, so membership and cookies are checked once.
+      if (!user || signingIn.current) return;
+      signingIn.current = true;
+      setBusy(true);
+      setMessage("");
       try {
         const member = await findMemberForAuth({ uid: user.uid, email: user.email });
         if (!member || !isMemberEnabled(member.data)) {
@@ -58,7 +56,10 @@ export default function LoginClient({
         await establishSession(user);
         window.location.replace(safeDestination);
       } catch (error) {
-        setMessage(error?.message || "Could not verify sign-in.");
+        setMessage(getSignInMessage(error, window.location.hostname));
+      } finally {
+        signingIn.current = false;
+        setBusy(false);
       }
     });
 
@@ -66,11 +67,13 @@ export default function LoginClient({
   }, [safeDestination]);
 
   async function handleGoogleSignIn() {
+    if (signingIn.current) return;
     if (!firebaseReady || !auth || !googleProvider) {
       setMessage("Firebase auth is not configured.");
       return;
     }
 
+    signingIn.current = true;
     setBusy(true);
     setMessage("");
 
@@ -88,8 +91,9 @@ export default function LoginClient({
       await establishSession(user);
       window.location.replace(safeDestination);
     } catch (error) {
-      setMessage(getSignInMessage(error));
+      setMessage(getSignInMessage(error, window.location.hostname));
     } finally {
+      signingIn.current = false;
       setBusy(false);
     }
   }
