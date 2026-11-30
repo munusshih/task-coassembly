@@ -4,7 +4,7 @@ import FormActions from './ui/FormActions';
 
 import {useContext} from "react";
 import {ComposerDismissContext} from "./ui/BottomComposer";
-import {planningProjectGroups} from "./projectPriority.mjs";
+import ProjectOptions from "./ui/ProjectOptions";
 import MemberSelect from "./ui/MemberSelect";
 import FormField from "./ui/FormField";
 import TimeButton from "./ui/TimeButton";
@@ -101,7 +101,7 @@ export default function TaskCreateForm({ draft, onChange: patchUi, onSubmit: sub
                     onChange={(e) => patchUi({ addProject: e.target.value })}
                   >
                     <option value="">Project</option>
-                    {planningProjectGroups(assignableProjects).map(group=><optgroup key={group.key} label={group.label}>{group.projects.map(p=><option key={p.id} value={p.id}>{['Urgent','High'].includes(p.data.priority)?`${p.data.priority} · `:''}{p.data.name||p.id}</option>)}</optgroup>)}
+                    <ProjectOptions projects={assignableProjects} />
                   </SelectField></FormField>
                   {addRemainingHint ? (
                     <span className="meta-helper-chip">{addRemainingHint}</span>

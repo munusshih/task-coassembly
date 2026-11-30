@@ -4,15 +4,17 @@ import TaskStateColumns from './ui/TaskStateColumns';
 import FormActions from './ui/FormActions';
 import WorkspaceViewPicker from "./ui/WorkspaceViewPicker";
 import TaskReviewControls from "./ui/TaskReviewControls";
-import {planningProjectGroups} from "./projectPriority.mjs";
+import ProjectOptions from "./ui/ProjectOptions";
 import MemberAvatar from "./ui/MemberAvatar";
 import {Fragment} from "react";
 import TaskDecisionHistory from "./TaskDecisionHistory";
 import WeekSelect from "./ui/WeekSelect";
 import TaskTimers from "./time/TaskTimers";
+import { meetingTimeSeconds, weeklyLoggedSeconds, leaveInRange, weekEndDate } from "./time/weeklyTime.mjs";
 import WorkspaceCreateDock from "./ui/WorkspaceCreateDock";
 import BottomComposer from "./ui/BottomComposer";
 import TaskClockIcon from "./ui/TaskClockIcon";
+import TimeRatio from "./ui/TimeRatio";
 
 import useUrlState, { isDateKey, updateUrlState } from "../hooks/useUrlState";
 import { useEffect, useMemo, useState, useRef } from "react";
@@ -504,7 +506,7 @@ function TaskItem({
               onChange={(e) => onEditFieldChange("projectId", e.target.value)}
             >
               <option value="">Project</option>
-              {planningProjectGroups(editProjects).map(group=><optgroup key={group.key} label={group.label}>{group.projects.map(p=><option key={p.id} value={p.id}>{['Urgent','High'].includes(p.data.priority)?`${p.data.priority} · `:''}{p.data.name||p.id}</option>)}</optgroup>)}
+              <ProjectOptions projects={editProjects} />
               {showUnassignedSelectedProject && (
                 <option value={draftProjectId} disabled>
                   {(selectedProject?.data?.name || draftProjectId) +
@@ -1037,10 +1039,11 @@ function MemberCard({
     [projects, member.id],
   );
 
-  const workedMinutes = workedWeeklyMinutes(memberWeekTodos);
+  const meetingSeconds = meetingTimeSeconds(member.data, selectedWeek);
+  const loggedSeconds = weeklyLoggedSeconds(memberWeekTodos, member.data, selectedWeek);
+  const leave = leaveInRange(member.data.leavePeriods, selectedWeek, weekEndDate(selectedWeek));
+  const workedMinutes = workedWeeklyMinutes(memberWeekTodos) + meetingSeconds / 60;
   const allocatedMinutes = memberWeekTodos.reduce((sum, task) => sum + (Number(task.data.timeUnits) || 0) * 15, 0);
-  const workedLabel = workedMinutes > 0 ? durationLabel(workedMinutes * 60) : "0m";
-  const allocatedLabel = allocatedMinutes > 0 ? durationLabel(allocatedMinutes * 60) : "0m";
 
   useEffect(() => {
     writeLocalJSON(memberDraftKey(draftIdentity), ui);
@@ -1171,14 +1174,13 @@ function MemberCard({
     <EntityCard as="article" className="member-card">
       {showHeader ? <div className="member-card-header">
         <div className="member-card-head-main">
-          <div className="task-member-person"><MemberAvatar member={member} size="inline" onClick={()=>window.location.assign(`/members?profile=${member.id}`)}/><h4 className="card-name">{member.data.name || "Unnamed"}</h4></div>
-          <span className="member-week-time" aria-label={`${workedLabel} worked / ${allocatedLabel} allocated`}>
-            {workedLabel}
-            <TaskClockIcon />
-            <span>/ {allocatedLabel}</span>
-          </span>
+          <div className="task-member-person"><MemberAvatar member={member} size="inline" onClick={()=>window.location.assign(`/members?profile=${member.id}`)}/><h4 className="card-name">{member.data.name || "Unnamed"}</h4>{leave.length > 0 && <Pill className="member-leave-badge" title={leave.map(period => `${formatDeadline(period.start)} – ${formatDeadline(period.end)}`).join(", ")}>On leave</Pill>}</div>
+          <TimeRatio seconds={workedMinutes * 60} totalSeconds={allocatedMinutes * 60} valueLabel="worked" totalLabel="allocated" />
         </div>
       </div> : null}
+
+      {(loggedSeconds > 0 || meetingSeconds > 0) && <p className="member-logged-summary">{durationLabel(loggedSeconds)} logged{meetingSeconds > 0 ? `, including ${durationLabel(meetingSeconds)} in meetings` : ""}</p>}
+      {leave.length > 0 && <p className="member-leave-dates">Out of office: {leave.map(period => `${formatDeadline(period.start)} – ${formatDeadline(period.end)}`).join(", ")}</p>}
 
       {isEditableWeek ? (
         <Surface className="task-review-surface">
@@ -2131,7 +2133,7 @@ export default function MembersPage({
         </div>
         </div>
       </WorkspacePageHero>
-      {memberViewMode === "member" && <TaskTimers tasks={visibleTasks.filter(task => task.data?.memberId === viewerMemberId && !task.data?.archived && !task.data?.completed)} />}
+      {memberViewMode === "member" && <TaskTimers projects={visibleProjects} member={members.find(member => member.id === viewerMemberId)} week={selectedWeek} weeklyTasks={visibleTasks.filter(task => task.data?.memberId === viewerMemberId && taskWeekKey(task.data) === selectedWeek)} tasks={visibleTasks.filter(task => task.data?.memberId === viewerMemberId && !task.data?.archived && !task.data?.completed)} />}
       <WorkspaceCreateDock label="New task" expanded={composerOpen} onClick={() => setComposerOpen(true)} />
       {composerOpen && <BottomComposer illustration="compose-task" title="New task" onClose={() => setComposerOpen(false)}>
         <TaskCreateForm draft={composerDraft} onChange={patch => setComposerDraft(previous => ({...previous,...patch}))} onCancel={() => setComposerOpen(false)} projects={getAssignableProjects(visibleProjects, composerMember)} unitOptions={UNIT_OPTIONS} formatUnitOption={formatUnitOption} members={visibleMembers} assigneeId={composerMember} onAssigneeChange={id => { setComposerMember(id); setComposerDraft(previous => ({...previous,addProject:""})); }} onSubmit={async () => {
