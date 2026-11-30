@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { meetingTimeEntry, meetingTimeRows, meetingTimeBatch, meetingDraftForWeek, weeklyLoggedSeconds, meetingTimeSeconds, validateLeave, leaveInRange, weekEndDate } from '../src/app/components/time/weeklyTime.mjs';
+import { meetingTimeEntry, meetingTimeRows, meetingTimeBatch, meetingProjectTotals, meetingDraftForWeek, weeklyLoggedSeconds, meetingTimeSeconds, validateLeave, leaveInRange, weekEndDate } from '../src/app/components/time/weeklyTime.mjs';
 
 const week = '2026-11-30';
 test('weekly meeting revisions and retries replace a total without adding hours twice', () => {
@@ -91,4 +91,14 @@ test('existing history supplies weekly defaults without pulling future meetings 
   const member = { weeklyMeetingTime: { [week]: saved, '2026-12-14': future }, meetingTimeTemplate: { entries: future.entries, sourceWeek: '2026-12-14' } };
   assert.deepEqual(meetingDraftForWeek(member, '2026-12-07'), meetingTimeRows(saved));
   assert.deepEqual(meetingDraftForWeek(member, '2026-11-23'), []);
+});
+
+
+test('person meeting summaries group repeated projects within the selected week without changing logged totals', () => {
+  const saved = meetingTimeBatch(week, [{ id: 'one', projectId: 'a', hours: '1' }, { id: 'two', projectId: 'b', hours: '0.5' }, { id: 'three', projectId: 'a', hours: '0.25' }]);
+  const member = { weeklyMeetingTime: { [week]: saved } };
+  assert.deepEqual(meetingProjectTotals(member, week), [{ projectId: 'a', seconds: 4500 }, { projectId: 'b', seconds: 1800 }]);
+  assert.equal(meetingProjectTotals(member, week).reduce((sum, group) => sum + group.seconds, 0), meetingTimeSeconds(member, week));
+  assert.deepEqual(meetingProjectTotals(member, '2026-12-07'), []);
+  assert.deepEqual(meetingProjectTotals({ weeklyMeetingTime: { [week]: meetingTimeEntry(week, 2) } }, week), [{ projectId: '', seconds: 7200 }]);
 });

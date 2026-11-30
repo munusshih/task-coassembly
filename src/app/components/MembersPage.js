@@ -10,11 +10,12 @@ import {Fragment} from "react";
 import TaskDecisionHistory from "./TaskDecisionHistory";
 import WeekSelect from "./ui/WeekSelect";
 import TaskTimers from "./time/TaskTimers";
-import { meetingTimeSeconds, weeklyLoggedSeconds, leaveInRange, weekEndDate } from "./time/weeklyTime.mjs";
+import { meetingTimeSeconds, leaveInRange, weekEndDate } from "./time/weeklyTime.mjs";
 import WorkspaceCreateDock from "./ui/WorkspaceCreateDock";
 import BottomComposer from "./ui/BottomComposer";
 import TaskClockIcon from "./ui/TaskClockIcon";
 import TimeRatio from "./ui/TimeRatio";
+import MemberMeetingSummary from "./ui/MemberMeetingSummary";
 
 import useUrlState, { isDateKey, updateUrlState } from "../hooks/useUrlState";
 import { useEffect, useMemo, useState, useRef } from "react";
@@ -986,6 +987,7 @@ function MemberCard({
   members = [],
   todos,
   projects,
+  meetingProjects = projects,
   onCreate,
   onToggle,
   onToggleSubtask,
@@ -1040,7 +1042,6 @@ function MemberCard({
   );
 
   const meetingSeconds = meetingTimeSeconds(member.data, selectedWeek);
-  const loggedSeconds = weeklyLoggedSeconds(memberWeekTodos, member.data, selectedWeek);
   const leave = leaveInRange(member.data.leavePeriods, selectedWeek, weekEndDate(selectedWeek));
   const workedMinutes = workedWeeklyMinutes(memberWeekTodos) + meetingSeconds / 60;
   const allocatedMinutes = memberWeekTodos.reduce((sum, task) => sum + (Number(task.data.timeUnits) || 0) * 15, 0);
@@ -1179,7 +1180,7 @@ function MemberCard({
         </div>
       </div> : null}
 
-      {(loggedSeconds > 0 || meetingSeconds > 0) && <p className="member-logged-summary">{durationLabel(loggedSeconds)} logged{meetingSeconds > 0 ? `, including ${durationLabel(meetingSeconds)} in meetings` : ""}</p>}
+      <MemberMeetingSummary member={member} week={selectedWeek} projects={meetingProjects} />
       {leave.length > 0 && <p className="member-leave-dates">Out of office: {leave.map(period => `${formatDeadline(period.start)} – ${formatDeadline(period.end)}`).join(", ")}</p>}
 
       {isEditableWeek ? (
@@ -2022,6 +2023,7 @@ export default function MembersPage({
         member={member}
         todos={tasksByMember[member.id] || []}
         projects={visibleProjects}
+        meetingProjects={projects}
         onCreate={handleCreate}
         onToggle={handleToggle}
         onToggleSubtask={handleToggleSubtask}

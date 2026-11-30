@@ -29,6 +29,16 @@ export function meetingTimeRows(saved) {
   return saved?.seconds > 0 ? [{ id: 'legacy', projectId: '', hours: String(saved.seconds / 3600) }] : [];
 }
 
+export function meetingProjectTotals(member, week) {
+  const totals = new Map();
+  for (const row of meetingTimeRows(member?.weeklyMeetingTime?.[week])) {
+    const seconds = Math.round(Number(row.hours) * 3600);
+    if (!(seconds > 0)) continue;
+    totals.set(row.projectId, (totals.get(row.projectId) || 0) + seconds);
+  }
+  return [...totals].map(([projectId, seconds]) => ({ projectId, seconds }));
+}
+
 export function meetingDraftForWeek(member, week) {
   const history = member?.weeklyMeetingTime || {};
   if (Object.prototype.hasOwnProperty.call(history, week)) return meetingTimeRows(history[week]);
