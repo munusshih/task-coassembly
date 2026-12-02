@@ -132,16 +132,19 @@ export async function createDocument(collectionName, payload) {
 
 export async function replaceDocument(collectionName, id, payload) {
   const documentRef = doc(getDb(), collectionName, id);
-  if (collectionName !== "tasks") {
+  if (!["tasks", "members"].includes(collectionName)) {
     await setDoc(documentRef, payload);
     return;
   }
-  // Ordinary task edits can carry an old snapshot. Keep counters owned by the
-  // time-entry transaction, even when an editor was opened before a timer ended.
+  // Profile and task editors can carry stale snapshots. Keep fields owned by
+  // time and availability transactions when saving ordinary edits.
   await runTransaction(getDb(), async (transaction) => {
     const snapshot = await transaction.get(documentRef);
     const next = { ...payload };
-    for (const field of ["trackedSeconds", "trackedEntryCount"]) {
+    const protectedFields = collectionName === "tasks"
+      ? ["trackedSeconds", "trackedEntryCount"]
+      : ["weeklyMeetingTime", "meetingTimeTemplate", "leavePeriods"];
+    for (const field of protectedFields) {
       delete next[field];
       if (snapshot.exists() && snapshot.data()[field] !== undefined) next[field] = snapshot.data()[field];
     }

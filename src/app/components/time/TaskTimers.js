@@ -1,6 +1,7 @@
 "use client";
 import TimeButton from "../ui/TimeButton";
 
+import MeetingTimePanel from "./MeetingTimePanel";
 import UnloggedTimeList from "./UnloggedTimeList";
 import CloseButton from "../ui/CloseButton";
 import SelectField from "../ui/SelectField";
@@ -11,7 +12,7 @@ import ClockTimePanel from "./ClockTimePanel";
 import {usePreferences} from "../../lib/preferences";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTaskTime } from "./TimeTrackingProvider";
-import { durationLabel, focusElapsed, eligibleTimeFragments, MIN_TRACKED_SECONDS } from "./trackingModel.mjs";
+import { durationLabel, focusElapsed, eligibleTimeFragments, MIN_TRACKED_SECONDS, closeAuto } from "./trackingModel.mjs";
 import { historySegments, bandPath, historyWindow, focusAllocation } from "./dialModel.mjs";
 
 const clockText = (ms) => {
@@ -47,7 +48,7 @@ function Dial({ now, focus, elapsed = 0, minutes, journal, onSegment, range = "t
       </> : <g>
         {segments.map((entry) => {
           const canReview = entry.status === "pending" && !entry.live && Boolean(onSegment);
-          const label = `${sourceLabel(entry)} · ${durationLabel(entry.seconds)}${canReview ? " · review fragment" : ""}`;
+          const label = `${sourceLabel(entry)} / ${durationLabel(entry.seconds)}${canReview ? " / review fragment" : ""}`;
           return <path key={entry.id} d={bandPath(entry.position, entry.span, 90, 8)} style={entry.status==='logged'?{fill:`url(#${hatch})`}:undefined} className={`time-orbit-sector time-orbit-sector--${entry.status === "logged" ? "logged" : entry.source} ${canReview ? "is-interactive" : ""}`} role={canReview ? "button" : "img"} aria-hidden={entry.status === "logged" || entry.live ? true : undefined} aria-label={label} tabIndex={canReview ? 0 : undefined} onClick={canReview ? () => onSegment(entry.id) : undefined} onKeyDown={canReview ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSegment(entry.id); } } : undefined}><title>{label}</title></path>;
         })}
 
@@ -102,7 +103,7 @@ function ReviewTime({ tracker, tasks, initial, onClose }) {
         <div className="time-fragments">
           {fragments.length ? fragments.map((f) => <label className={`time-fragment ${f.source === "idle" ? "time-fragment--idle" : ""}`} key={f.id}>
             <input type="checkbox" checked={selected.includes(f.id)} disabled={tracker.busy} onChange={(e) => setSelected((ids) => e.target.checked ? [...ids, f.id] : ids.filter((id) => id !== f.id))} />
-            <span><strong>{f.source === "focus" ? "Focus" : f.source === "idle" ? "Idle" : "Activity"}</strong><small>{new Date(f.start).toLocaleDateString([], { month: "short", day: "numeric" })} · {time(f.start)}–{time(f.end)}{f.taskId ? ` · ${tasks.find((t) => t.id === f.taskId)?.data.title || "Original task unavailable"}` : ""}</small></span>
+            <span><strong>{f.source === "focus" ? "Focus" : f.source === "idle" ? "Idle" : "Activity"}</strong><small>{new Date(f.start).toLocaleDateString([], { month: "short", day: "numeric" })} / {time(f.start)}–{time(f.end)}{f.taskId ? ` / ${tasks.find((t) => t.id === f.taskId)?.data.title || "Original task unavailable"}` : ""}</small></span>
             <span>{durationLabel(f.seconds)}</span>
           </label>) : <p>No unlogged time yet.</p>}
         </div>
@@ -118,11 +119,10 @@ function ReviewTime({ tracker, tasks, initial, onClose }) {
   </div>;
 }
 
-export default function TaskTimers({ tasks }) {
+export default function TaskTimers({ tasks, member, week, weeklyTasks = [], projects = [] }) {
   const tracker = useTaskTime();
   const preferences = usePreferences();
   const [mode, setMode] = useState("countdown");
-  const [range, setRange] = useState("day");
   const [minutes, setMinutes] = useState(25);
   const [taskId, setTaskId] = useState("");
   const [review, setReview] = useState(null);
@@ -133,7 +133,7 @@ export default function TaskTimers({ tasks }) {
   const { journal, now, owner, busy } = tracker;
   const focus = journal.focus;
   const elapsed = focusElapsed(focus, now);
-  const pending = eligibleTimeFragments(journal.fragments);
+  const pending = eligibleTimeFragments(closeAuto(journal, now).fragments);
   const total = pending.reduce((sum,f)=>sum+f.seconds,0);
   const selectedTask = focus?.taskId || taskId || tasks[0]?.id || "";
   const allocations = focusAllocation(journal, now);
@@ -142,27 +142,23 @@ export default function TaskTimers({ tasks }) {
     if (focus) tracker.finish();
     setTaskId(id);
   };
-  const openReview = (id) => { const entries = tracker.checkpoint(); setReview(typeof id === "string" ? entries.filter((entry) => entry.id === id).map((entry) => ({ ...entry, explicit: true })) : entries); tracker.snooze(); };
+  const openReview = (id) => { const entries = tracker.checkpoint(); setReview(Array.isArray(id) ? entries.filter(entry => id.includes(entry.id)).map(entry => ({ ...entry, explicit: true })) : typeof id === "string" ? entries.filter((entry) => entry.id === id).map((entry) => ({ ...entry, explicit: true })) : entries); tracker.snooze(); };
   const completion = journal.completion;
   return <>
     {!owner&&<p className="time-tracking-handoff" role="status">Time tracking is active in another Protocol tab. <button type="button" onClick={tracker.takeControl}>Use tracker here</button></p>}
-    <section className="task-timers" aria-label="Time tracking">
-      <ClockTimePanel anchor="automatic-clock" label="Automatic clock" title="Automatic" status={journal.automaticPaused?'Stopped':!owner?'Another tab':focus?.status==='running'?'Focus is running':'Recording'} active={owner&&!journal.automaticPaused&&focus?.status!=='running'} className="time-panel--automatic" legend={<div className="time-dial-legend"><span><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M3 15a9 9 0 0 1 18 0"/></svg>Unlogged</span><span><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M3 15a9 9 0 0 1 18 0" strokeDasharray="2 2"/></svg>Logged</span></div>} dial={<Dial now={now} journal={journal} onSegment={owner ? openReview : null} range={range}/>}>
-
-          <FormField label="Activity shown"><SelectField chevron aria-label="Automatic clock range" value={range} onChange={event=>setRange(event.target.value)}><option value="day">Last 24 hours</option><option value="hour">Last hour · 60 minutes</option></SelectField></FormField>
-          <TimeButton disabled={!owner||busy} onClick={()=>tracker.setAutomaticRecording(Boolean(journal.automaticPaused))}>{journal.automaticPaused?'Start recording':'Stop recording'}</TimeButton>
-      </ClockTimePanel>
-      <UnloggedTimeList tracker={tracker} tasks={tasks} fragments={pending} total={total}/>
+    <section className="task-timers task-timers--weekly" aria-label="Time tracking">
+      <UnloggedTimeList tracker={tracker} tasks={tasks} fragments={pending} total={total} onReview={openReview} />
+      <MeetingTimePanel key={`${member?.id}:${week}`} member={member} week={week} tasks={weeklyTasks} projects={projects} />
       <ClockTimePanel anchor="focus-clock" label="Focus clock" title="Focus" status={focus?focus.status==='paused'?'Paused':'Running':'Ready'} active={focus?.status==='running'} className="time-panel--focus" dial={<> <Dial now={now} focus={focus} elapsed={elapsed} allocations={allocations} tasks={tasks} onTask={owner&&!busy?selectTask:null} minutes={!focus?mode==='countdown'?clockText(Number(minutes||25)*60000):'00:00':null}/>{focus&&<span className="time-focus-readout" role="timer" aria-live="off">{clockText(focus.mode==='countdown'?focus.durationMs-elapsed:elapsed)} {focus.status==='paused'?'paused':focus.mode==='countdown'?'remaining':'elapsed'}</span>} </>}>
-          <FormField label="Task"><SelectField chevron aria-label="Focus task" title={focus?'Choosing another task finishes this session and keeps its time with the original task.':'Choose a task to focus on'} value={selectedTask} onChange={event=>selectTask(event.target.value)} disabled={!owner||busy}>{focus&&!tasks.some(task=>task.id===focus.taskId)&&<option value={focus.taskId}>Current task unavailable · finish or switch</option>}{!tasks.length&&!focus?<option value="">No open tasks</option>:tasks.map(task=><option key={task.id} value={task.id}>{task.data.title}{allocations.find(entry=>entry.taskId===task.id)?` · ${durationLabel(allocations.find(entry=>entry.taskId===task.id).seconds)} today`:''}</option>)}</SelectField></FormField>
+          <FormField label="Task"><SelectField chevron aria-label="Focus task" title={focus?'Choosing another task finishes this session and keeps its time with the original task.':'Choose a task to focus on'} value={selectedTask} onChange={event=>selectTask(event.target.value)} disabled={!owner||busy}>{focus&&!tasks.some(task=>task.id===focus.taskId)&&<option value={focus.taskId}>Current task unavailable / finish or switch</option>}{!tasks.length&&!focus?<option value="">No open tasks</option>:tasks.map(task=><option key={task.id} value={task.id}>{task.data.title}{allocations.find(entry=>entry.taskId===task.id)?` / ${durationLabel(allocations.find(entry=>entry.taskId===task.id).seconds)} today`:''}</option>)}</SelectField></FormField>
 
 
           <div className="time-focus-options"><FormField label="Timer"><SelectField chevron aria-label="Focus timer mode" value={focus?.mode||mode} onChange={event=>setMode(event.target.value)} disabled={Boolean(focus)||!owner||busy}><option value="countdown">Countdown</option><option value="stopwatch">Stopwatch</option></SelectField></FormField>{(focus?.mode||mode)==='countdown'&&<FormField label="Duration"><span className="time-duration-field"><InputField aria-label="Focus minutes" type="number" min="1" max="240" value={focus?focus.durationMs/60000:minutes} onChange={event=>setMinutes(event.target.value)} disabled={Boolean(focus)||!owner||busy}/><span>min</span></span></FormField>}</div>
-          <div className="time-actions">{focus?<><TimeButton quiet onClick={focus.status==='running'?tracker.pause:tracker.resume} disabled={!owner||busy}>{focus.status==='running'?'Pause':'Resume'}</TimeButton><TimeButton quiet title="Stop this timer and keep recorded time in Unlogged time" onClick={tracker.cancel} disabled={!owner||busy}>Cancel</TimeButton><TimeButton onClick={tracker.finish} disabled={!owner||busy}>Finish &amp; {focus.autoLog?'log':'review'}</TimeButton></>:<TimeButton disabled={!selectedTask||!owner||busy||(mode==='countdown'&&(!Number.isFinite(Number(minutes))||Number(minutes)<1||Number(minutes)>240))} onClick={()=>tracker.start({taskId:selectedTask,mode,minutes:Number(minutes),autoLog:true})}>Start focus</TimeButton>}</div>
+          <div className="time-actions">{focus?<><TimeButton quiet onClick={focus.status==='running'?tracker.pause:tracker.resume} disabled={!owner||busy}>{focus.status==='running'?'Pause':'Resume'}</TimeButton><TimeButton quiet title="Stop this timer and keep recorded time available under Automatic" onClick={tracker.cancel} disabled={!owner||busy}>Cancel</TimeButton><TimeButton onClick={tracker.finish} disabled={!owner||busy}>Finish &amp; {focus.autoLog?'log':'review'}</TimeButton></>:<TimeButton disabled={!selectedTask||!owner||busy||(mode==='countdown'&&(!Number.isFinite(Number(minutes))||Number(minutes)<1||Number(minutes)>240))} onClick={()=>tracker.start({taskId:selectedTask,mode,minutes:Number(minutes),autoLog:true})}>Start focus</TimeButton>}</div>
       </ClockTimePanel>
     </section>
     {tracker.error && !review ? <p className="time-error" role="alert">{tracker.error}</p> : null}
-    {completion ? <div className="time-notice" role="alert"><span><strong>{completion.reason === "time-up" ? "Time’s up." : "Session complete."}</strong> {durationLabel(completion.seconds)} {completion.status === "logged" ? "logged to your task." : ["empty","too-short"].includes(completion.status) ? "· no blocks of ten minutes to count." : busy ? "· saving to your task…" : "ready to log."}</span><div className="time-actions">{completion.reason === "time-up" ? <TimeButton quiet disabled={!owner || busy} onClick={() => tracker.start({ taskId: completion.taskId, mode: "stopwatch", minutes: 25, autoLog: completion.autoLog })}>Keep going</TimeButton> : null}{completion.status === "pending" ? <TimeButton quiet onClick={openReview} disabled={!owner || busy}>Review & log</TimeButton> : null}<TimeButton quiet onClick={tracker.dismiss} disabled={!owner || busy}>Dismiss</TimeButton></div></div> : null}
+    {completion ? <div className="time-notice" role="alert"><span><strong>{completion.reason === "time-up" ? "Time’s up." : "Session complete."}</strong> {durationLabel(completion.seconds)} {completion.status === "logged" ? "logged to your task." : ["empty","too-short"].includes(completion.status) ? "no blocks of ten minutes to count." : busy ? "saving to your task…" : "ready to log."}</span><div className="time-actions">{completion.reason === "time-up" ? <TimeButton quiet disabled={!owner || busy} onClick={() => tracker.start({ taskId: completion.taskId, mode: "stopwatch", minutes: 25, autoLog: completion.autoLog })}>Keep going</TimeButton> : null}{completion.status === "pending" ? <TimeButton quiet onClick={openReview} disabled={!owner || busy}>Review & log</TimeButton> : null}<TimeButton quiet onClick={tracker.dismiss} disabled={!owner || busy}>Dismiss</TimeButton></div></div> : null}
     {review ? <ReviewTime tracker={tracker} tasks={tasks} initial={review} onClose={() => setReview(null)} /> : null}
   </>;
 }

@@ -6,6 +6,8 @@ import WeekSelect from "./ui/WeekSelect";
 
 import MemberTenure from "./ui/MemberTenure";
 import MemberWorkRow from "./MemberWorkRow";
+import LeaveControl from "./time/LeaveControl";
+import { useWorkspaceIdentity } from "./WorkspaceIdentity";
 import AllocationClock from "./ui/AllocationClock";
 import WorkspaceCreateDock from "./ui/WorkspaceCreateDock";
 import BottomComposer from "./ui/BottomComposer";
@@ -481,6 +483,7 @@ function taskMetricAnchorTs(taskData) {
 }
 
 export default function MemberDirectoryPage() {
+  const identity = useWorkspaceIdentity();
   const [directoryView, setDirectoryView] = useUrlState("memberView", "role", { allowed: ["role", "weekly"] });
   const currentWeek = weekStartDateForTs(Date.now()).toISOString().slice(0, 10);
   const [memberWeek] = useUrlState("memberWeek", currentWeek, { validate: isDateKey });
@@ -994,7 +997,7 @@ export default function MemberDirectoryPage() {
     <TabPage
       className={`member-directory-page member-directory-page--${directoryView}`}
       title="Member"
-      header={<WorkspacePageHero title="Member" illustration="member-team"><WorkspaceViewPicker label="Member view" value={directoryView} onChange={setDirectoryView} options={[{ value: "role", label: "Role" }, { value: "weekly", label: "Weekly" }]} /></WorkspacePageHero>}
+      header={<WorkspacePageHero title="Member" illustration="member-team"><LeaveControl member={membersSorted.find(member => member.id === identity?.id) || identity} /><WorkspaceViewPicker label="Member view" value={directoryView} onChange={setDirectoryView} options={[{ value: "role", label: "Role" }, { value: "weekly", label: "Weekly" }]} /></WorkspacePageHero>}
     >
       <WorkspaceCreateDock label="New member" expanded={addMemberOpen} onClick={() => setAddMemberOpen(true)} />
       {notice && (

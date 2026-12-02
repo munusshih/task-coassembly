@@ -1044,3 +1044,9 @@ button {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* Compact add actions share the same component without a full-width outline. */
+.add-trigger.add-trigger--compact { width:fit-content; min-height:32px; padding:4px 0; border:0; border-radius:0; gap:8px; color:var(--ink); }
+.add-trigger--compact:hover:not(:disabled) .add-trigger-label { text-decoration:underline; text-underline-offset:4px; }
+.add-trigger--compact:disabled { opacity:.5; cursor:default; }
+.add-trigger--compact:focus-visible { outline:2px solid var(--ink); outline-offset:4px; }
